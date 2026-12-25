@@ -55,5 +55,14 @@ app_update.json what the in-app updater reads
 VERSION         version number used by build.sh
 ```
 
+## Catalog
+McMods reads its add-on list from **https://github.com/Mur3ed/McMods-Catalog** and automatically falls back to the original
+McStore catalog if that repo is not available. See that repo's README to grow the catalog with your own CurseForge key.
+
+## License and credit
+McMods is a **modified version of McStore by Y4LL** (https://github.com/Y4ll/Store-Mods-Ps4). The code is MIT licensed and
+the original content CC BY 4.0: see [LICENSE](LICENSE), [NOTICE](NOTICE) and [LICENSE-CONTENT.md](LICENSE-CONTENT.md),
+which must be kept when you copy or republish this project.
+
 ## Thanks
 Huge thanks to **Y4LL**, who made the original McStore and the add-on catalog. See [THIRD_PARTY.md](THIRD_PARTY.md).

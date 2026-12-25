@@ -1,0 +1,10 @@
+# resultados de compilacion (el PKG se publica en Releases, no en el repo)
+*.pkg
+app/eboot.bin
+app/build/
+app/pkg.gp4
+app/sce_sys/param.sfo
+app/sce_sys/about/
+app/sce_module/
+.toolchain/
+__pycache__/

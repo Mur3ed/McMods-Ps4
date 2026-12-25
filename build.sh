@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 VERSION="$(cat VERSION)"
-CATALOG_URL="https://raw.githubusercontent.com/Y4ll/Store-Mods-Ps4/main/catalog.json"
+CATALOG_URL="https://raw.githubusercontent.com/Mur3ed/McMods-Catalog/main/catalog.json"   # si no existe, la app usa el catalogo original de Y4LL
 TC="$PWD/.toolchain"
 
 if ! command -v clang >/dev/null || ! command -v dotnet >/dev/null; then
