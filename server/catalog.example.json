@@ -1,0 +1,9 @@
+[
+  {
+    "name": "Nombre del add-on",
+    "summary": "Descripcion corta que sale en la app",
+    "url": "https://ejemplo.com/ruta/directa/mi_addon.mcaddon",
+    "file": "mi_addon.mcaddon",
+    "size": 123456
+  }
+]
