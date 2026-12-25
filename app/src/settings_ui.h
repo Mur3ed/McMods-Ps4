@@ -75,6 +75,8 @@ static void clear_caches() {
     plat_listdir(d, rm_cb, d);
     snprintf(f, sizeof(f), "%s/catalog_cache.json", plat_data_dir());
     remove(f);
+    snprintf(f, sizeof(f), "%s/catalog_cache.src", plat_data_dir());
+    remove(f);
 }
 
 static void set_restore_defaults() {

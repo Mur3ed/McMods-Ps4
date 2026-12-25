@@ -17,8 +17,8 @@
 #include "install.h"
 
 static void crumb(const char *what);
-#define MAX_ITEMS 4800  // el catalogo mide ~4300 packs; mas grande gasta memoria de sobra (cada Item pesa ~1 KB y hay 4 copias)
-#define MAX_JSON (3 * 1024 * 1024)  // el catalogo pesa ~2 MB (ver build_catalog.py); 8 MB reservaba memoria de mas
+#define MAX_ITEMS 12000  // capacidad para un catalogo grande (cada Item pesa ~0.9 KB y hay varias copias: ~40 MB)
+#define MAX_JSON (10 * 1024 * 1024)  // un catalogo de 12000 packs pesa ~6 MB
 #ifndef AUTO_CHECK_MS
 #define AUTO_CHECK_MS (10ull * 60ull * 1000ull)  // revisa GitHub solo cada 10 min en la lista
 #endif
@@ -27,8 +27,11 @@ static void crumb(const char *what);
 #ifndef APP_VERSION
 #define APP_VERSION "1.00"
 #endif
+#ifndef CATALOG_FALLBACK_URL
+#define CATALOG_FALLBACK_URL "https://raw.githubusercontent.com/Y4ll/Store-Mods-Ps4/main/catalog.json"  // catalogo original (McStore, Y4LL): se usa si el principal no responde
+#endif
 #ifndef CATALOG_URL
-#define CATALOG_URL "https://raw.githubusercontent.com/Y4ll/Store-Mods-Ps4/main/catalog.json"
+#define CATALOG_URL "https://raw.githubusercontent.com/Mur3ed/McMods-Catalog/main/catalog.json"
 #endif
 
 static void draw_prefs();
@@ -1878,14 +1881,29 @@ static void job_main(Job *j) {
         };
         int st = -1;
         bool fromCache = false;
-        if (isCat && g_cacheFirst && cache_read()) { st = 200; fromCache = true; g_cacheFirst = false; g_refreshSoon = true; }
+        if (isCat && g_cacheFirst && cache_read()) {
+            st = 200; fromCache = true; g_cacheFirst = false; g_refreshSoon = true;
+            char mp[300], src[300] = "";
+            snprintf(mp, sizeof(mp), "%s/catalog_cache.src", plat_data_dir());
+            if (FILE *mf = fopen(mp, "rb")) { size_t n = fread(src, 1, sizeof(src) - 1, mf); src[n] = 0; fclose(mf); }
+            if (!strncmp(src, "http", 4)) { snprintf(A.catalogUrl, sizeof(A.catalogUrl), "%s", src); snprintf(j->url, sizeof(j->url), "%s", src); }
+        }
         else {
             g_cacheFirst = false;
             st = (j->mode == M_GITHUB)
                      ? fetch(j->url, &json, &len, MAX_JSON, NULL, job_progress, j, j->err, sizeof(j->err))
                      : http_get(j->srv, j->path, &json, &len, MAX_JSON, NULL, job_progress, j, j->err, sizeof(j->err));
-            if (isCat && st == 200) {  // guardamos la copia para el proximo arranque
+            if (isCat && st != 200 && !strcmp(j->url, CATALOG_URL) && strcmp(CATALOG_URL, CATALOG_FALLBACK_URL)) {
+                // el catalogo principal no esta (o no responde): se usa el original y tambien se piden de ahi las miniaturas
+                snprintf(j->url, sizeof(j->url), "%s", CATALOG_FALLBACK_URL);
+                st = fetch(j->url, &json, &len, MAX_JSON, NULL, job_progress, j, j->err, sizeof(j->err));
+                if (st == 200) snprintf(A.catalogUrl, sizeof(A.catalogUrl), "%s", CATALOG_FALLBACK_URL);
+            }
+            if (isCat && st == 200) {  // guardamos la copia para el proximo arranque (y de que catalogo es)
                 if (FILE *wf = fopen(cpath, "wb")) { fwrite(json, 1, (size_t)len, wf); fclose(wf); }
+                char mp[300];
+                snprintf(mp, sizeof(mp), "%s/catalog_cache.src", plat_data_dir());
+                if (FILE *mf = fopen(mp, "wb")) { fputs(j->url, mf); fclose(mf); }
             } else if (isCat && st != 200 && cache_read()) {  // sin internet: se usa la copia guardada
                 st = 200; fromCache = true;
                 snprintf(g_catNote, sizeof(g_catNote), "Offline: showing the saved catalog.");
