@@ -65,3 +65,9 @@ int plat_media_fd(int k) {
     if (fd[k] < 0) { char p[300]; snprintf(p, sizeof(p), "%s/Media/%s", APP0_DIR, N[k]); int f = open(p, O_RDONLY); if (f < 0) return -errno; fd[k] = f; }
     return fd[k];
 }
+int plat_https_post(const char *url, const char *, const char *body, long blen, char *resp, size_t respcap, char *, size_t) {
+    FILE *f = fopen("/tmp/mc_feedback.txt", "ab"); if (f) { fprintf(f, "POST %s\n", url); fwrite(body, 1, (size_t)blen, f); fputs("\n----\n", f); fclose(f); }
+    if (resp && respcap) snprintf(resp, respcap, "{\"success\":\"true\"}");
+    return 200;
+}
+void plat_https_prewarm(const char *) {}
