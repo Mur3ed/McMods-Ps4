@@ -1,33 +1,30 @@
 # Publishing McMods updates from your GitHub repo
 
-The app checks this file on GitHub (at launch and from Settings > Reset & Debug > Check for McMods update):
+The app looks for updates in this order, so it never shows a raw "404" error:
+1. `app_update.json` in the root of the `main` branch of this repo (optional).
+2. If that file is missing, the **latest GitHub Release** of this repo (version = the tag, for example `v24.1`, and the first `.pkg` asset).
+3. If the release link in the JSON fails, it downloads `releases/latest/download/McMods.pkg`.
+If nothing is published yet the app just says it is up to date.
 
-    https://raw.githubusercontent.com/Mur3ed/McMods-Ps4/main/app_update.json
+## Easiest way (only a Release)
+1. Build the PKG (`./build.sh`, version in the `VERSION` file, for example `24.1`).
+2. GitHub > **Releases** > **Draft a new release**. Tag `v24.1`, attach the file **McMods.pkg** (keep that exact name), publish.
+That is all: players see "Update available: 24.1" and can download it from Settings > Reset & Debug > Check for McMods update.
 
-## Steps for every new version
-1. Build the new PKG (the version number is baked into the PKG, for example 24.1).
-2. On GitHub open your repo > **Releases** > **Draft a new release**.
-   - Tag: `v24.1`  (any name works)
-   - Attach the file **McMods.pkg** as a release asset.
-   - Publish the release.
-   (Do not commit the PKG into the repo itself: it is about 135 MB and GitHub rejects files over 100 MB. Releases allow up to 2 GB.)
-3. Edit **app_update.json** in the root of the repo (`main` branch) so it points to that asset:
-
+## Optional: app_update.json (shows your own text)
 ```json
 [
-  {
-    "name": "24.1",
-    "summary": "What is new in this version",
-    "url": "https://github.com/Mur3ed/McMods-Ps4/releases/download/v24.1/McMods.pkg",
-    "size": 135593984
-  }
+  { "name": "24.1", "summary": "What is new", "url": "https://github.com/Mur3ed/McMods-Ps4/releases/download/v24.1/McMods.pkg", "size": 135659520 }
 ]
 ```
-   - `name` must be the same version number you built (it is compared with the installed version).
-   - `size` is the PKG size in bytes (optional, only used for the progress bar).
-4. Commit. Players will see "Update available: 24.1" in the header, can open Settings > Reset & Debug > Check for McMods update, and the app downloads the PKG to `/data/pkg/McMods-24.1.pkg`.
-5. They install it from the PS4: Settings > Debug Settings > Package Installer (the same way as the first install).
+`name` must match the version you built. Do not commit the PKG itself into the repo (it is bigger than GitHub's 100 MB file limit); use Releases.
 
-## Notes
-- The add-on list (catalog) still comes from Y4LL's repo; only the app update comes from yours.
-- If github.com is unreachable the app retries and falls back to a jsDelivr mirror for small files.
+## After downloading
+The PKG is saved on the PS4 as `/data/pkg/McMods-<version>.pkg`. Install it from Settings > Debug Settings > Package Installer.
+
+## Feedback and error reports
+Feedback and automatic error reports go to the e-mail in `FEEDBACK_URL` (`app/src/main.cpp`, currently zinoughz22@gmail.com)
+through the free FormSubmit service. **First time only:** FormSubmit sends an activation e-mail to that address; click the link in it
+(check spam). Until you do, reports are not delivered. FormSubmit can then give you a private alias URL
+(`https://formsubmit.co/el/xxxxxxxx`) that hides the e-mail address: put it in `FEEDBACK_URL` in `app/src/main.cpp`
+and rebuild if you do not want your address inside the app.

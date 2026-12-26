@@ -34,6 +34,9 @@ them and install them into Minecraft without a PC.
 | **L3** | Installation Manager |
 | Touchpad | Help |
 
+## Feedback
+Settings > Reset & Debug > **Send feedback** opens an on-screen keyboard and e-mails your message (with the app version and recent log) to the developer. The app can also send error reports automatically (it can be turned off in the same section; no personal data is sent).
+
 ## Updating the app
 Updates are published from this repo – see [UPDATING.md](UPDATING.md). The app checks `app_update.json` at launch and in
 Settings > Reset & Debug > Check for McMods update.
