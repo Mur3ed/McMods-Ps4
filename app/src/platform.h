@@ -70,3 +70,8 @@ void plat_quit();  // cierra la app y vuelve al menu de la PS4
 
 // Archivos de video del paquete, abiertos antes de salir del sandbox (k = 0..3). Devuelve un descriptor o un error negativo.
 int plat_media_fd(int k);
+
+// POST https (JSON, formularios...). Devuelve el codigo HTTP o -1; respuesta en resp.
+int plat_https_post(const char *url, const char *content_type, const char *body, long blen, char *resp, size_t respcap, char *err, size_t errcap);
+// Abre (sin descargar nada) la conexion segura con el servidor de la URL, para que la descarga empiece al instante.
+void plat_https_prewarm(const char *url);

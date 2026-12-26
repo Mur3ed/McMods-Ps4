@@ -102,7 +102,7 @@ static PConn *pc_take(const char *url, bool fresh, bool *reused, char *err, size
     uint64_t now = sceKernelGetProcessTime() / 1000u;
     for (auto &c : g_pc)
         if (!c.busy && c.conn > 0 && !strcmp(c.host, host)) {
-            if (!fresh && now - c.last < 15000) { c.busy = true; *reused = true; return &c; }
+            if (!fresh && now - c.last < 55000) { c.busy = true; *reused = true; return &c; }
             pc_drop(c);
         }
     PConn *slot = NULL;
@@ -166,13 +166,13 @@ static int https_get_once(const char *url, char **out_buf, long *out_len, long m
         if (!buf) { snprintf(err, errcap, "sin memoria"); sceHttpDeleteRequest(req); pc_put(c, false); return -1; }
         max_len = cap;
     }
-    char *chunk = (char *)malloc(64 * 1024);
+    char *chunk = (char *)malloc(256 * 1024);
     if (!chunk) { free(buf); snprintf(err, errcap, "sin memoria"); sceHttpDeleteRequest(req); pc_put(c, false); return -1; }
 
     bool ok = true;
     long last_cb = 0;
     for (;;) {
-        int n = sceHttpReadData(req, chunk, 64 * 1024);
+        int n = sceHttpReadData(req, chunk, 256 * 1024);
         if (n < 0) { snprintf(err, errcap, "conexion interrumpida (0x%08X)", (unsigned)n); ok = false; break; }
         if (n == 0) break;
         if (buf) {
@@ -550,4 +550,59 @@ void plat_quit() {
     mcs_load_exec("exit", NULL);
     for (int i = 0; i < 200; i++) sceKernelUsleep(10000);  // si no se cerro, espera un poco y sale
     exit(0);
+}
+
+int plat_https_post(const char *url, const char *content_type, const char *body, long blen, char *resp, size_t respcap, char *err, size_t errcap) {
+    if (!g_httpOk) { snprintf(err, errcap, "no network"); return -1; }
+    if (resp && respcap) resp[0] = 0;
+    HttpIds h;
+    h.tpl = sceHttpCreateTemplate(g_httpCtx, "McMods/1.0 (PLAYSTATION 4)", ORBIS_HTTP_VERSION_1_1, 1);
+    if (h.tpl < 0) { snprintf(err, errcap, "HTTP: template 0x%08X", (unsigned)h.tpl); h.tpl = 0; return -1; }
+    sceHttpsSetSslCallback(h.tpl, skip_ssl_callback, NULL);
+    sceHttpSetResolveTimeOut(h.tpl, 15 * 1000 * 1000);
+    sceHttpSetConnectTimeOut(h.tpl, 15 * 1000 * 1000);
+    sceHttpSetSendTimeOut(h.tpl, 20 * 1000 * 1000);
+    mc_SetRecvTimeOut(h.tpl, 25 * 1000 * 1000);
+    mc_SetAutoRedirect(h.tpl, 1);
+    h.conn = sceHttpCreateConnectionWithURL(h.tpl, url, 1);
+    if (h.conn < 0) { snprintf(err, errcap, "cannot connect (0x%08X)", (unsigned)h.conn); h.conn = 0; return -1; }
+    h.req = sceHttpCreateRequestWithURL(h.conn, (decltype(ORBIS_METHOD_GET))1 /* POST */, url, (uint64_t)blen);
+    if (h.req < 0) { snprintf(err, errcap, "bad request (0x%08X)", (unsigned)h.req); h.req = 0; return -1; }
+    mc_AddReqHeader(h.req, "Content-Type", content_type, 0);
+    mc_AddReqHeader(h.req, "Accept", "application/json", 0);
+    int r = sceHttpSendRequest(h.req, body, (size_t)blen);
+    if (r < 0) { snprintf(err, errcap, "no answer (0x%08X): check your internet", (unsigned)r); return -1; }
+    int32_t status = 0;
+    if (sceHttpGetStatusCode(h.req, &status) < 0) { snprintf(err, errcap, "invalid HTTP answer"); return -1; }
+    if (resp && respcap > 1) {
+        long got = 0;
+        for (;;) {
+            char tmp[1024];
+            int n = sceHttpReadData(h.req, tmp, sizeof(tmp));
+            if (n <= 0) break;
+            if (got + n < (long)respcap - 1) { memcpy(resp + got, tmp, (size_t)n); got += n; }
+        }
+        resp[got] = 0;
+    }
+    return (int)status;
+}
+
+void plat_https_prewarm(const char *url) {
+    if (!g_httpOk) return;
+    bool reused = false;
+    char err[120];
+    PConn *c = pc_take(url, false, &reused, err, sizeof(err));
+    if (!c) return;
+    bool keep = false;
+    if (!reused) {  // una conexion ya abierta no necesita calentarse
+        int req = sceHttpCreateRequestWithURL(c->conn, (decltype(ORBIS_METHOD_GET))2 /* HEAD */, url, 0);
+        if (req >= 0) {
+            if (sceHttpSendRequest(req, NULL, 0) >= 0) {
+                int32_t st = 0;
+                if (sceHttpGetStatusCode(req, &st) >= 0 && st < 500) keep = true;
+            }
+            sceHttpDeleteRequest(req);
+        }
+    } else keep = true;
+    pc_put(c, keep);
 }

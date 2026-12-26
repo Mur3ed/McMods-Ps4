@@ -65,6 +65,7 @@ static void input_list(uint32_t p) {
     }
     if (p & BTN_SQUARE) start_search(true);                 // Cuadrado: recargar
     if (p & BTN_TRIANGLE) {                                 // Triangulo: buscar
+        g_kbMode = 0;
         snprintf(A.kbuf, sizeof(A.kbuf), "%s", A.query);
         A.kr = 1; A.kc = 0;
         A.kcat = A.catSel;
@@ -222,22 +223,24 @@ static void input_keyboard(uint32_t p) {
     if (p & BTN_LEFT) A.kc = (A.kc + kb_len(A.kr) - 1) % kb_len(A.kr);
     if (p & BTN_DOWN) kb_move_row(1);
     if (p & BTN_UP) kb_move_row(-1);
-    size_t l = strlen(A.kbuf);
+    char *kb = g_kbMode ? g_fbBuf : A.kbuf;
+    size_t kcap = g_kbMode ? sizeof(g_fbBuf) : sizeof(A.kbuf);
+    size_t l = strlen(kb);
     bool del = (p & BTN_SQUARE) != 0, space = (p & BTN_TRIANGLE) != 0, go = (p & BTN_OPTIONS) != 0;
     if (p & BTN_CROSS) {
-        if (A.kr < 4) { if (l + 1 < sizeof(A.kbuf)) { A.kbuf[l] = KB_L[A.kr][A.kc]; A.kbuf[l + 1] = 0; } }
+        if (A.kr < 4) { if (l + 1 < kcap) { kb[l] = KB_L[A.kr][A.kc]; kb[l + 1] = 0; } }
         else if (A.kc == 0) del = true;
         else if (A.kc == 1) space = true;
         else go = true;
     }
-    if (space && l + 1 < sizeof(A.kbuf)) { A.kbuf[l] = ' '; A.kbuf[l + 1] = 0; }
-    if (del && l > 0) A.kbuf[l - 1] = 0;
+    if (space && l + 1 < kcap) { kb[l] = ' '; kb[l + 1] = 0; }
+    if (del && l > 0) kb[l - 1] = 0;
     if (g_catN > 1 && A.mode == M_LAN) {
         if (p & BTN_R1) A.kcat = (A.kcat + 1) % g_catN;
         if (p & BTN_L1) A.kcat = (A.kcat + g_catN - 1) % g_catN;
     }
-    if (p & BTN_CIRCLE) A.scr = S_LIST;
-    if (go) kb_apply_search();
+    if (p & BTN_CIRCLE) A.scr = g_kbMode ? S_PREFS : S_LIST;
+    if (go) { if (g_kbMode) kb_apply_feedback(); else kb_apply_search(); }
 }
 
 static void input_settings(uint32_t p) {

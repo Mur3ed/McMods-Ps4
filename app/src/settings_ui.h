@@ -54,8 +54,11 @@ static int set_build(SRow *R) {
         break;
     default:
         add(SK_BTN, "Sort & Minecraft version", "Choose the sort order and filter by Minecraft version", "Open", 0, "Filters");
+        add(SK_BTN, "Send feedback", "Tell the developer what you like or what to fix", "Write", 0, "Support");
+        add(SK_BTN, "Send problem report", "Sends the app log (errors, version, device info) to help fix a problem", "Send", 0, NULL);
+        add(SK_TOG, "Auto-send error reports", "Only error messages and app info are sent - no personal data", g_autoReport ? "ON" : "OFF", g_autoReport ? 1 : 0, NULL);
         add(SK_BTN, "Check for McMods update", "Looks for a newer version of the app", "Check", 0, "Maintenance");
-        add(SK_BTN, "Restore default settings", "Language, theme, sounds and looks", g_setConfirm == 2 ? "Press X again to confirm" : "Reset", 0, NULL);
+        add(SK_BTN, "Restore default settings", "Language, theme, sounds and looks", g_setConfirm == 5 ? "Press X again to confirm" : "Reset", 0, NULL);
         add(SK_BTN, "About & Credits", "Developer, thanks and links", "Open", 0, NULL);
         snprintf(b, sizeof(b), "v%s", APP_VERSION);
         add(SK_INF, "App version", "", b, 0, NULL);
@@ -80,7 +83,7 @@ static void clear_caches() {
 }
 
 static void set_restore_defaults() {
-    g_lang = 1; g_auSfxOn = 1; g_auMusic = 0; g_animBg = true; g_glassPct = 60; g_badges = 1;
+    g_lang = 1; g_auSfxOn = 1; g_auMusic = 0; g_animBg = true; g_glassPct = 60; g_badges = 1; g_autoReport = true;
     apply_theme(0);
     ui_save();
     prefs_save();
@@ -129,13 +132,20 @@ static void set_act(int row, int dir, bool press) {
     } else if (g_setSec == 4 && press) {
         if (row == 2) { A.edit = A.srv; A.editMode = A.mode; A.field = 0; A.scr = S_SETTINGS; }
         else if (row == 3) { A.scr = S_LIST; start_search(true); }
+    } else if (g_setSec == 5 && row == 3 && (dir || press)) {
+        g_autoReport = !g_autoReport;
     } else if (g_setSec == 5 && press) {
         if (row == 0) { g_fRow = 0; A.scr = S_FILTER; }
-        else if (row == 1) { check_app_update(); }
+        else if (row == 1) { g_kbMode = 1; g_fbBuf[0] = 0; A.kr = 1; A.kc = 0; A.scr = S_KEYBOARD; }
         else if (row == 2) {
-            if (g_setConfirm == 2) { set_restore_defaults(); g_setConfirm = -1; set_status(C_OK, "Settings restored to their defaults."); }
-            else { g_setConfirm = 2; set_status(C_ERR, "Press X again to restore the default settings."); }
-        } else if (row == 3) { A.scr = S_ABOUT; }
+            if (report_send("problem report", "Sent by the user from Settings.", true)) set_status(C_TEXT, "Sending the problem report...");
+            else set_status(C_DIM, "Another report is still being sent, try again in a moment.");
+        }
+        else if (row == 4) { check_app_update(); }
+        else if (row == 5) {
+            if (g_setConfirm == 5) { set_restore_defaults(); g_setConfirm = -1; set_status(C_OK, "Settings restored to their defaults."); }
+            else { g_setConfirm = 5; set_status(C_DIM, "Press X again to restore the default settings."); }
+        } else if (row == 6) { A.scr = S_ABOUT; }
     }
     if (dir || press) prefs_save();
 }

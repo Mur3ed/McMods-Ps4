@@ -66,7 +66,7 @@ static void input_guide(uint32_t p) {
 static void draw_about() {
     draw_header("McMods - About & Credits");
     int cw = 1300, cx = (SCREEN_W - cw) / 2, y = 150;
-    glass_a(cx, y, cw, 780, 34, 28, 62);
+    glass_a(cx, y, cw, 800, 34, 28, 62);
     draw_sprite(SCREEN_W / 2 - LOGO_L_W / 2 + 0, y + 36, LOGO_L, LOGO_L_W, LOGO_L_H);
     char v[48];
     snprintf(v, sizeof(v), tr("Version %s"), APP_VERSION);
@@ -76,7 +76,7 @@ static void draw_about() {
     int mw = text_wr(mb, 1, 2);
     text_px(SCREEN_W / 2 - mw / 2, y + 36 + LOGO_L_H + 58, mb, 1, 2, 44, C_TEXT, 0);
     bool rtl = g_lang == 2;
-    int py = y + 36 + LOGO_L_H + 128, px = cx + 44, pw = cw - 88;
+    int py = y + 36 + LOGO_L_H + 112, px = cx + 44, pw = cw - 88;
     // agradecimiento a Y4LL
     int th = wrap_text(0, 0, "Y4LL created the original McStore and built the add-on catalog that this app is based on. McMods exists thanks to his work and inspiration. Thank you!", 0, 1, 33, C_TEXT, pw - 110, 4, false);
     int bh = 66 + th * 33 + 22;
@@ -97,8 +97,9 @@ static void draw_about() {
         text_px(px + 44, ly + 4, lk[i][0], 2, 1, 40, C_TEXT, 0);
         text_px(px + 30 + lw + 26, ly, lk[i][1], 2, 1, 48, C_TEXT, pw - lw - 100);
     }
-    py += 170;
+    py += 160;
     wrap_text(px, py, "New versions are published on GitHub. Check them from Settings, then Reset & Debug, then Check for McMods update.", 0, 0, 30, mix(C_TEXT, C_DIM, 40), pw, 2, true, rtl);
+    wrap_text(px, py + 64, "Error reports and feedback contain only the app version, error messages and recent app log lines, never personal data. You can turn them off in Settings, then Reset & Debug.", 0, 0, 30, mix(C_TEXT, C_DIM, 40), pw, 2, true, rtl);
     g_listFooter = 2;
     draw_footer("Circ: Back");
     g_listFooter = 0;

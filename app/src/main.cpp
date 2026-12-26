@@ -335,6 +335,99 @@ static void mkdir_p(const char *dir) {
     mkdir(tmp, 0777);
 }
 
+#include <stdarg.h>
+#ifndef FEEDBACK_URL
+#define FEEDBACK_URL "https://formsubmit.co/ajax/zinoughz22@gmail.com"  // el correo del desarrollador recibe los comentarios y los informes
+#endif
+#ifndef APP_RELEASE_API
+#define APP_RELEASE_API "https://api.github.com/repos/Mur3ed/McMods-Ps4/releases/latest"
+#endif
+#ifndef APP_PKG_LATEST_URL
+#define APP_PKG_LATEST_URL "https://github.com/Mur3ed/McMods-Ps4/releases/latest/download/McMods.pkg"
+#endif
+static int *g_themePtr = NULL;  // se enlaza con g_theme al arrancar (solo para el informe)
+// ---- registro de eventos (ultimas 48 lineas) ----
+static char g_log[48][180];
+static int g_logHead = 0, g_logCount = 0;
+static std::mutex g_logMx;
+static void app_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void app_log(const char *fmt, ...) {
+    char line[160];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    std::lock_guard<std::mutex> lk(g_logMx);
+    snprintf(g_log[g_logHead], sizeof(g_log[0]), "[%lus] %s", (unsigned long)(plat_ms() / 1000), line);
+    g_logHead = (g_logHead + 1) % 48;
+    if (g_logCount < 48) g_logCount++;
+}
+// ---- informes de fallos y comentarios (se envian por correo a traves de un formulario web) ----
+static bool g_autoReport = true;
+static std::atomic<bool> g_repBusy(false);
+static bool g_repPending = false, g_repResultShow = false, g_repResultOk = false;
+static char g_repReason[200] = "", g_repLastReason[200] = "", g_repResult[200] = "";
+static int g_repSent = 0;
+static uint64_t g_repLast = 0;
+static void report_candidate(const char *txt) {
+    if (!g_autoReport || !txt || !txt[0]) return;
+    if (!strncmp(txt, "Could not send", 14) || !strncmp(txt, "Press ", 6) || !strncmp(txt, "Pulsa ", 6) || strstr(txt, "again") || !strncmp(txt, "Cancel", 6) || !strncmp(txt, "No results", 10)) return;  // avisos, no fallos
+    if (!strcmp(txt, g_repLastReason)) return;
+    snprintf(g_repReason, sizeof(g_repReason), "%s", txt);
+    g_repPending = true;
+}
+static void json_esc(const char *s, char *o, size_t cap) {
+    size_t w = 0;
+    for (; *s && w + 8 < cap; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '"' || c == '\\') { o[w++] = '\\'; o[w++] = (char)c; }
+        else if (c == '\n') { o[w++] = '\\'; o[w++] = 'n'; }
+        else if (c == '\r' || c == '\t') o[w++] = ' ';
+        else if (c >= 32) o[w++] = (char)c;
+    }
+    o[w] = 0;
+}
+struct RepJob { char kind[32]; char msg[460]; bool manual; };
+static void report_thread(RepJob *rj) {
+    char *txt = (char *)malloc(9000), *esc = (char *)malloc(10000), *js = (char *)malloc(10600);
+    if (txt && esc && js) {
+        int w = snprintf(txt, 9000, "Type: %s\nApp: McMods %s\nLanguage: %d  Theme: %d  Source: %s  Jailbreak: %d\nCatalog: %d add-ons  (%s)\nUptime: %lu s\n\nMessage:\n%s\n\nRecent log:\n",
+                         rj->kind, APP_VERSION, g_lang, g_themePtr ? *g_themePtr : -1, A.mode == M_GITHUB ? "online" : "pc-server", plat_jb_status(), A.catN, A.catalogUrl, (unsigned long)(plat_ms() / 1000), rj->msg);
+        {
+            std::lock_guard<std::mutex> lk(g_logMx);
+            for (int i = 0; i < g_logCount && w < 8700; i++) {
+                int idx = (g_logHead - g_logCount + i + 96) % 48;
+                w += snprintf(txt + w, 9000 - (size_t)w, "%s\n", g_log[idx]);
+            }
+        }
+        json_esc(txt, esc, 10000);
+        snprintf(js, 10600, "{\"_subject\":\"McMods %s - v%s\",\"_template\":\"table\",\"_captcha\":\"false\",\"type\":\"%s\",\"version\":\"%s\",\"report\":\"%s\"}", rj->kind, APP_VERSION, rj->kind, APP_VERSION, esc);
+        char resp[500] = "", err[200] = "";
+        int rc = plat_https_post(FEEDBACK_URL, "application/json", js, (long)strlen(js), resp, sizeof(resp), err, sizeof(err));
+        bool ok = rc >= 200 && rc < 300 && !strstr(resp, "\"success\":\"false\"") && !strstr(resp, "\"success\": false");
+        app_log("report '%s' -> %d %s", rj->kind, rc, ok ? "ok" : (err[0] ? err : resp));
+        if (rj->manual) {
+            if (ok) snprintf(g_repResult, sizeof(g_repResult), "Feedback sent. Thank you!");
+            else if (rc > 0) snprintf(g_repResult, sizeof(g_repResult), "Could not send: the form answered %d (the developer inbox may need activation).", rc);
+            else snprintf(g_repResult, sizeof(g_repResult), "Could not send: %.120s", err);
+            g_repResultOk = ok;
+            g_repResultShow = true;
+        }
+    }
+    free(txt); free(esc); free(js);
+    delete rj;
+    g_repBusy = false;
+}
+static bool report_send(const char *kind, const char *msg, bool manual) {
+    bool exp = false;
+    if (!g_repBusy.compare_exchange_strong(exp, true)) return false;
+    RepJob *rj = new RepJob();
+    snprintf(rj->kind, sizeof(rj->kind), "%s", kind);
+    snprintf(rj->msg, sizeof(rj->msg), "%s", msg);
+    rj->manual = manual;
+    try { std::thread(report_thread, rj).detach(); } catch (...) { delete rj; g_repBusy = false; return false; }
+    return true;
+}
 static void set_status(uint32_t col, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 static void set_status(uint32_t col, const char *fmt, ...) {
     va_list ap;
@@ -342,6 +435,8 @@ static void set_status(uint32_t col, const char *fmt, ...) {
     vsnprintf(A.status, sizeof(A.status), fmt, ap);
     va_end(ap);
     A.statusCol = col;
+    app_log("%c %s", col == C_ERR ? 'E' : 'I', tr_en(A.status));
+    if (col == C_ERR) report_candidate(A.status);
 }
 
 static void fmt_size(long b, char *out, size_t cap) {
@@ -1467,18 +1562,23 @@ static void kb_move_row(int dr) {
     A.kc = best;
 }
 
+static int g_kbMode = 0;        // 0 buscar, 1 escribir un comentario para el desarrollador
+static char g_fbBuf[420] = "";
+
 static void draw_keyboard() {
-    draw_header("McMods - Search");
+    draw_header(g_kbMode ? "McMods - Feedback" : "McMods - Search");
     int half = 52, gx = (SCREEN_W - 20 * half) / 2;
     // campo de texto
     glass_a(gx, 150, 20 * half, 84, 28, 36, 80);
     draw_search_icon(gx + 30, 180, mix(C_TEXT, C_DIM, 55));
-    char q[100];
-    snprintf(q, sizeof(q), "%s", A.kbuf);
-    int tw = text_wr(q, 0, 2);
-    if (A.kbuf[0]) text_px(gx + 84, 150, q, 0, 2, 84, C_TEXT, 20 * half - 140);
-    else text_px(gx + 84, 150, "Type to search...", 0, 2, 84, mix(C_TEXT, C_DIM, 70), 0);
-    if ((plat_ms() / 500) % 2 == 0) fill(gx + 84 + (A.kbuf[0] ? (tw > 20 * half - 140 ? 20 * half - 140 : tw) : 0) + 4, 168, 3, 48, C_ACCENT);
+    const char *kb = g_kbMode ? g_fbBuf : A.kbuf;
+    int fw = 20 * half - 140;
+    const char *shown = kb;
+    while (*shown && text_wr(shown, 0, 2) > fw) shown++;  // en textos largos se ve el final, donde se escribe
+    int tw = text_wr(shown, 0, 2);
+    if (kb[0]) text_px(gx + 84, 150, shown, 0, 2, 84, C_TEXT, 0);
+    else text_px(gx + 84, 150, g_kbMode ? "Write your feedback..." : "Type to search...", 0, 2, 84, mix(C_TEXT, C_DIM, 70), 0);
+    if ((plat_ms() / 500) % 2 == 0) fill(gx + 84 + (kb[0] ? tw : 0) + 4, 168, 3, 48, C_ACCENT);
     if (A.mode == M_LAN && g_catN > 1) {
         char cs[80];
         snprintf(cs, sizeof(cs), "Category (L1/R1):  < %s >", g_cats[A.kcat].name);
@@ -1500,7 +1600,7 @@ static void draw_keyboard() {
                 int cw = text_wh(ch, 3);
                 text_px(x + (w - cw) / 2, y, ch, 1, 3, kh, sel ? C_BG : C_TEXT, 0);
             } else {
-                const char *lab = c == 0 ? "Delete" : c == 1 ? "Space" : "Search";
+                const char *lab = c == 0 ? "Delete" : c == 1 ? "Space" : (g_kbMode ? "Send" : "Search");
                 int lw = text_wr(lab, 1, 2);
                 text_px(x + (w - lw) / 2, y, lab, 1, 2, kh, sel ? C_BG : C_TEXT, 0);
             }
@@ -1508,8 +1608,16 @@ static void draw_keyboard() {
     }
     g_listFooter = 1;
     if (A.mode == M_LAN && g_catN > 1) draw_footer("X: Type | Cuad: Delete | Tri: Space | L1/R1: Category | Opt: Search | Circ: Cancel");
+    else if (g_kbMode) draw_footer("X: Type | Cuad: Delete | Tri: Space | Opt: Send | Circ: Cancel");
     else draw_footer("X: Type | Cuad: Delete | Tri: Space | Opt: Search | Circ: Cancel");
     g_listFooter = 0;
+}
+
+static void kb_apply_feedback() {
+    if (!g_fbBuf[0]) { set_status(C_DIM, "Write something first, then choose Send."); return; }
+    if (report_send("feedback", g_fbBuf, true)) { set_status(C_TEXT, "Sending your feedback..."); g_fbBuf[0] = 0; }
+    else set_status(C_DIM, "Another report is still being sent, try again in a moment.");
+    A.scr = S_PREFS;
 }
 
 static void kb_apply_search() {
@@ -1799,6 +1907,8 @@ static void render() {
     else if (A.scr == S_UPLOAD) draw_upload();
     else draw_settings();
     if (g_vErr[0]) {  // aviso si un tema de video no pudo cargar
+        static bool vlogged = false;
+        if (!vlogged) { vlogged = true; app_log("%s", g_vErr); report_candidate(g_vErr); }
         int w = text_wr(g_vErr, 0, 0) + 40;
         rrect_a(40, 24, w, 40, 20, RGB(120, 20, 30), 220);
         text_px(60, 24, g_vErr, 0, 0, 40, C_TEXT, 0);
@@ -1844,6 +1954,46 @@ static bool job_progress(long done, long total, void *ctx) {
     j->done = done;
     j->total = total;
     return !j->cancel.load();
+}
+
+// Respuesta de la API de GitHub (releases/latest) -> un Item {name = version, summary, url del .pkg, size}
+static int release_to_item(const char *js, Item *it) {
+    memset(it, 0, sizeof(*it));
+    const char *t = strstr(js, "\"tag_name\"");
+    if (!t) return 0;
+    t = strchr(t + 10, '"');  // comilla que abre el valor
+    if (!t) return 0;
+    t++;
+    if (*t == 'v' || *t == 'V') t++;
+    size_t k = 0;
+    while (*t && *t != '"' && k + 1 < sizeof(it->name)) it->name[k++] = *t++;
+    it->name[k] = 0;
+    const char *b = strstr(js, "\"body\"");
+    if (b && (b = strchr(b + 6, '"'))) {
+        b++;
+        k = 0;
+        while (*b && *b != '"' && !(*b == '\\' && (b[1] == 'n' || b[1] == 'r')) && k + 1 < sizeof(it->summary)) it->summary[k++] = *b++;
+        it->summary[k] = 0;
+    }
+    const char *p = js;
+    while ((p = strstr(p, "\"browser_download_url\"")) != NULL) {
+        const char *q = strchr(p + 22, '"');
+        if (!q) break;
+        q++;
+        const char *e = strchr(q, '"');
+        if (!e) break;
+        size_t n = (size_t)(e - q);
+        if (n > 4 && !strncasecmp(e - 4, ".pkg", 4) && n < sizeof(it->url)) {
+            memcpy(it->url, q, n);
+            it->url[n] = 0;
+            const char *s = NULL, *w = js;  // el "size" del asset va justo antes de su browser_download_url
+            while ((w = strstr(w, "\"size\"")) != NULL && w < p) { s = w; w += 6; }
+            if (s) it->size = atol(s + 7);
+            break;
+        }
+        p = e;
+    }
+    return it->name[0] && it->url[0] ? 1 : 0;
 }
 
 static void job_main(Job *j) {
@@ -1912,12 +2062,27 @@ static void job_main(Job *j) {
         (void)fromCache;
         if (st == 200) {
             crumb("7 catalogo bajado");
-            j->items = new Item[MAX_ITEMS];
-            j->n = parse_items(json, j->items, MAX_ITEMS);
+            int icap = j->kind == 3 ? 8 : MAX_ITEMS;
+            j->items = new Item[icap];
+            j->n = parse_items(json, j->items, icap);
             crumb("8 catalogo leido");
             j->page = json_int(json, "\"page\":", 1);
             j->pages = json_int(json, "\"pages\":", 1);
             j->ok = 1;
+        }
+        if (j->kind == 3) {  // sin app_update.json en el repo: se mira la ultima Release de GitHub
+            if (!j->items) j->items = new Item[8];
+            if (j->n <= 0) {
+                char *api = NULL;
+                long al = 0;
+                char e2[200] = "";
+                int s2 = fetch(APP_RELEASE_API, &api, &al, 400000, NULL, NULL, NULL, e2, sizeof(e2));
+                if (s2 == 200 && api) j->n = release_to_item(api, &j->items[0]);
+                free(api);
+                if (j->n > 0) j->ok = 1;
+                else if (s2 == 200 || s2 == 404 || st == 200 || st == 404) { j->ok = 1; j->n = 0; }  // aun no hay nada publicado: no es un error
+                else if (!j->err[0]) snprintf(j->err, sizeof(j->err), "%s", e2);
+            }
         }
         free(json);
     } else {
@@ -1930,7 +2095,12 @@ static void job_main(Job *j) {
             int st = (j->mode == M_GITHUB)
                          ? fetch(j->url, NULL, NULL, 0, fp, job_progress, j, j->err, sizeof(j->err))
                          : http_get(j->srv, j->path, NULL, NULL, 0, fp, job_progress, j, j->err, sizeof(j->err));
-            fclose(fp);
+            if (st != 200 && strstr(j->finalPath, "/data/pkg/") && strcmp(j->url, APP_PKG_LATEST_URL)) {  // el enlace del JSON fallo: ultima Release
+                fclose(fp);
+                fp = fopen(part, "wb");
+                if (fp) st = fetch(APP_PKG_LATEST_URL, NULL, NULL, 0, fp, job_progress, j, j->err, sizeof(j->err));
+            }
+            if (fp) fclose(fp);
             if (st != 200) {
                 remove(part);
             } else {
@@ -2051,11 +2221,11 @@ static bool g_pkgDl = false;  // true si la descarga en curso es el PKG de la ap
 #endif
 static void check_app_update() {
     if (g_job) return;
-    if (A.mode != M_GITHUB) { set_status(C_DIM, "La actualizacion de la app solo funciona con la fuente GitHub."); return; }
     if (g_upd.avail) {
         // segunda pulsacion: bajar el PKG nuevo a /data/pkg (se instala luego desde Debug Settings > Package Installer)
         mkdir_p("/data/pkg");
         Job *j = job_new(2);
+        j->mode = M_GITHUB;
         snprintf(j->finalPath, sizeof(j->finalPath), "/data/pkg/McMods-%s.pkg", g_upd.ver);
         snprintf(j->url, sizeof(j->url), "%s", g_upd.url);
         snprintf(A.dlName, sizeof(A.dlName), "McMods %s (PKG)", g_upd.ver);
@@ -2069,10 +2239,11 @@ static void check_app_update() {
         return;
     }
     Job *j = job_new(3);
+    j->mode = M_GITHUB;
     snprintf(j->url, sizeof(j->url), "%s", APP_UPDATE_URL);  // las actualizaciones salen del repo de McMods
     A.dlName[0] = 0;
     g_updCheck = true;
-    if (!g_updSilent) set_status(C_TEXT, "Buscando actualizacion de McStore...");
+    if (!g_updSilent) set_status(C_TEXT, "Checking for updates...");
     job_start(j);
 }
 
@@ -2221,9 +2392,9 @@ static void job_poll() {
         g_updCheck = false;
         g_updSilent = false;
         if (!j->ok) {
-            if (!silent) set_status(C_ERR, "No pude mirar GitHub: %s (falta app_update.json en tu repo?)", j->err);
+            if (!silent) set_status(C_ERR, "Could not check for updates: %s", j->err);
         } else if (j->n == 0) {
-            if (!silent) set_status(C_ERR, "app_update.json no tiene datos.");
+            { g_upd.avail = false; g_updHint[0] = 0; if (!silent) set_status(C_OK, "McMods %s is up to date (no newer version published yet).", APP_VERSION); }
         } else {
             const Item &u = j->items[0];
             int a[3] = {0, 0, 0}, b[3] = {0, 0, 0};
@@ -2241,7 +2412,7 @@ static void job_poll() {
             } else {
                 g_upd.avail = false;
                 g_updHint[0] = 0;
-                if (!silent) set_status(C_OK, "McMods %s esta al dia.", APP_VERSION);
+                if (!silent) set_status(C_OK, "McMods %s is up to date.", APP_VERSION);
             }
         }
     } else if (j->kind == 1) {
@@ -2407,6 +2578,7 @@ static void crumb(const char *what) {
 
 int main(void) {
     apply_theme(0);  // Aqua
+    g_themePtr = &g_theme;
     (void)C_BAR;
 
     memset(&A, 0, sizeof(A));
@@ -2478,6 +2650,31 @@ int main(void) {
             start_search(true);
             if (!g_job) g_catSilent = false;
             lastAuto = plat_ms();
+        }
+        // informes: envio automatico de fallos (maximo 5 por sesion y uno cada 2 minutos) y resultado del envio manual
+        if (g_repPending && !g_repBusy && g_repSent < 5 && (g_repLast == 0 || plat_ms() - g_repLast > 120000)) {
+            g_repPending = false;
+            g_repLast = plat_ms();
+            g_repSent++;
+            snprintf(g_repLastReason, sizeof(g_repLastReason), "%s", g_repReason);
+            report_send("error report", g_repReason, false);
+        }
+        if (g_repResultShow) { g_repResultShow = false; set_status(g_repResultOk ? C_OK : C_ERR, "%s", g_repResult); }
+        {   // precalienta la conexion con el servidor de descargas del add-on elegido: la descarga empieza al instante
+            static int pwSel = -1;
+            static uint64_t pwSince = 0, pwLast = 0;
+            static std::atomic<bool> pwBusy(false);
+            static char pwUrl[420];
+            if ((A.scr == S_LIST || A.scr == S_DETAIL) && A.n > 0 && A.mode == M_GITHUB && !g_job) {
+                uint64_t now = plat_ms();
+                if (A.sel != pwSel) { pwSel = A.sel; pwSince = now; }
+                else if (now - pwSince > 350 && now - pwLast > 40000 && !pwBusy.load() && A.items[A.sel].url[0]) {
+                    pwLast = now;
+                    pwBusy = true;
+                    snprintf(pwUrl, sizeof(pwUrl), "%s", A.items[A.sel].url);
+                    try { std::thread([]() { plat_https_prewarm(pwUrl); pwBusy = false; }).detach(); } catch (...) { pwBusy = false; }
+                }
+            }
         }
         if (A.scr == S_SPLASH) input_splash(p);
         else if (A.scr == S_HELP) input_help(p);

@@ -16,7 +16,7 @@ static void prefs_save() {
     prefs_path(p, sizeof(p));
     FILE *f = fopen(p, "w");
     if (!f) return;
-    fprintf(f, "help=%d\nanim=%d\nsfx=%d\nmusic2=%d\nlang=%d\nglass=%d\nbadges=%d\nguide=%d\n", g_pf.helpSeen, g_animBg ? 1 : 0, g_auSfxOn ? 1 : 0, g_auMusic ? 1 : 0, g_lang, g_glassPct, g_badges, g_guideSeen ? 1 : 0);
+    fprintf(f, "help=%d\nanim=%d\nsfx=%d\nmusic2=%d\nlang=%d\nglass=%d\nbadges=%d\nguide=%d\nreport=%d\n", g_pf.helpSeen, g_animBg ? 1 : 0, g_auSfxOn ? 1 : 0, g_auMusic ? 1 : 0, g_lang, g_glassPct, g_badges, g_guideSeen ? 1 : 0, g_autoReport ? 1 : 0);
     fclose(f);
 }
 
@@ -33,6 +33,7 @@ static bool prefs_load() {
         else if (sscanf(line, "music2=%d", &v) == 1) g_auMusic = v != 0;
         else if (sscanf(line, "lang=%d", &v) == 1) g_lang = v == 2 ? 2 : (v ? 1 : 0);
         else if (sscanf(line, "guide=%d", &v) == 1) g_guideSeen = v != 0;
+        else if (sscanf(line, "report=%d", &v) == 1) g_autoReport = v != 0;
         else if (sscanf(line, "glass=%d", &v) == 1) g_glassPct = v < 20 ? 20 : v > 100 ? 100 : v;
         else if (sscanf(line, "badges=%d", &v) == 1) g_badges = v ? 1 : 0;
     }
