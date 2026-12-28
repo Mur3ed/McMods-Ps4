@@ -563,7 +563,7 @@ int plat_https_post(const char *url, const char *content_type, const char *body,
     sceHttpSetConnectTimeOut(h.tpl, 15 * 1000 * 1000);
     sceHttpSetSendTimeOut(h.tpl, 20 * 1000 * 1000);
     mc_SetRecvTimeOut(h.tpl, 25 * 1000 * 1000);
-    mc_SetAutoRedirect(h.tpl, 1);
+    mc_SetAutoRedirect(h.tpl, 0);  // un POST no sigue redirecciones: el servidor ya recibio los datos
     h.conn = sceHttpCreateConnectionWithURL(h.tpl, url, 1);
     if (h.conn < 0) { snprintf(err, errcap, "cannot connect (0x%08X)", (unsigned)h.conn); h.conn = 0; return -1; }
     h.req = sceHttpCreateRequestWithURL(h.conn, (decltype(ORBIS_METHOD_GET))1 /* POST */, url, (uint64_t)blen);

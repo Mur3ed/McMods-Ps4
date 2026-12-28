@@ -40,6 +40,11 @@ static void start_search(bool reload);
 static void start_search();
 static int g_setSec = 0, g_setRow = 0, g_setScroll = 0, g_setConfirm = -1;
 static bool g_guideSeen = false, g_guideFirst = false;
+static int g_updPopup = 0;                 // 0 nada, 1 "hay version nueva", 2 "PKG descargado"
+static bool g_updPopupPending = false;
+static char g_updDismissed[32] = "", g_updSummary[200] = "", g_updPath[300] = "";
+static void draw_update_popup();
+static void input_update_popup(uint32_t p);
 static int g_guideBack = 0;
 static void draw_guide();
 static void input_guide(uint32_t p);
@@ -387,6 +392,48 @@ static void json_esc(const char *s, char *o, size_t cap) {
     }
     o[w] = 0;
 }
+#ifndef FEEDBACK_CONFIG_URL
+#define FEEDBACK_CONFIG_URL "https://raw.githubusercontent.com/Mur3ed/McMods-Ps4/main/feedback.json"
+#endif
+// Envia el JSON probando, en orden: (1) la direccion publicada en feedback.json del repo (por ejemplo un Google Apps Script
+// que manda el correo desde tu Gmail) y (2) FormSubmit. Devuelve true si alguno lo acepta; si no, why explica el motivo.
+static bool send_json_chain(const char *js, char *why, size_t whycap) {
+    char eps[2][420];
+    int ne = 0;
+    {
+        char *cfg = NULL, e[120] = "";
+        long cl = 0;
+        if (fetch(FEEDBACK_CONFIG_URL, &cfg, &cl, 4000, NULL, NULL, NULL, e, sizeof(e)) == 200 && cfg) {
+            const char *u = strstr(cfg, "\"url\"");
+            if (u && (u = strchr(u + 5, ':')) && (u = strchr(u, '"'))) {
+                u++;
+                const char *q = strchr(u, '"');
+                if (q && q - u > 12 && q - u < 400 && !strncmp(u, "https://", 8)) { memcpy(eps[ne], u, (size_t)(q - u)); eps[ne][q - u] = 0; ne++; }
+            }
+        }
+        free(cfg);
+    }
+    snprintf(eps[ne++], sizeof(eps[0]), "%s", FEEDBACK_URL);
+    why[0] = 0;
+    for (int i = 0; i < ne; i++) {
+        char resp[700] = "", err[200] = "";
+        int rc = plat_https_post(eps[i], "application/json", js, (long)strlen(js), resp, sizeof(resp), err, sizeof(err));
+        bool script = strstr(eps[i], "script.google.com") != NULL;
+        bool bad = strstr(resp, "\"success\":\"false\"") || strstr(resp, "\"success\": false") || strstr(resp, "\"success\":false") || strstr(resp, "\"success\": \"false\"");
+        bool ok = (rc >= 200 && rc < 300 && !bad) || (script && rc >= 300 && rc < 400);  // Apps Script contesta con una redireccion
+        app_log("send via %s -> %d %s", script ? "script" : "formsubmit", rc, ok ? "ok" : (err[0] ? err : resp));
+        if (ok) return true;
+        if (strstr(resp, "Activation") || strstr(resp, "activation")) snprintf(why, whycap, "FormSubmit is waiting for activation: open the e-mail it sent to the developer address and click the link");
+        else if (const char *mm = strstr(resp, "\"message\"")) {
+            mm = strchr(mm + 9, ':');
+            if (mm && (mm = strchr(mm, '"'))) { mm++; size_t k = 0; char t[130]; while (*mm && *mm != '"' && k + 1 < sizeof(t)) t[k++] = *mm++; t[k] = 0; snprintf(why, whycap, "%s", t); }
+        } else if (rc > 0) snprintf(why, whycap, "the server answered %d", rc);
+        else snprintf(why, whycap, "%s", err);
+    }
+    return false;
+}
+static void outbox_path(char *p, size_t cap) { snprintf(p, cap, "%s/outbox.json", plat_data_dir()); }
+
 struct RepJob { char kind[32]; char msg[460]; bool manual; };
 static void report_thread(RepJob *rj) {
     char *txt = (char *)malloc(9000), *esc = (char *)malloc(10000), *js = (char *)malloc(10600);
@@ -402,20 +449,38 @@ static void report_thread(RepJob *rj) {
         }
         json_esc(txt, esc, 10000);
         snprintf(js, 10600, "{\"_subject\":\"McMods %s - v%s\",\"_template\":\"table\",\"_captcha\":\"false\",\"type\":\"%s\",\"version\":\"%s\",\"report\":\"%s\"}", rj->kind, APP_VERSION, rj->kind, APP_VERSION, esc);
-        char resp[500] = "", err[200] = "";
-        int rc = plat_https_post(FEEDBACK_URL, "application/json", js, (long)strlen(js), resp, sizeof(resp), err, sizeof(err));
-        bool ok = rc >= 200 && rc < 300 && !strstr(resp, "\"success\":\"false\"") && !strstr(resp, "\"success\": false");
-        app_log("report '%s' -> %d %s", rj->kind, rc, ok ? "ok" : (err[0] ? err : resp));
+        char why[220] = "";
+        bool ok = send_json_chain(js, why, sizeof(why));
+        if (!ok) {  // se guarda para reintentarlo la proxima vez que se abra la app
+            char op[300];
+            outbox_path(op, sizeof(op));
+            if (FILE *of = fopen(op, "wb")) { fputs(js, of); fclose(of); }
+        }
         if (rj->manual) {
             if (ok) snprintf(g_repResult, sizeof(g_repResult), "Feedback sent. Thank you!");
-            else if (rc > 0) snprintf(g_repResult, sizeof(g_repResult), "Could not send: the form answered %d (the developer inbox may need activation).", rc);
-            else snprintf(g_repResult, sizeof(g_repResult), "Could not send: %.120s", err);
+            else snprintf(g_repResult, sizeof(g_repResult), "Could not send: %.120s. Saved: it is retried when the app opens.", why);
             g_repResultOk = ok;
             g_repResultShow = true;
         }
     }
     free(txt); free(esc); free(js);
     delete rj;
+    g_repBusy = false;
+}
+static void outbox_thread() {
+    char op[300];
+    outbox_path(op, sizeof(op));
+    if (FILE *f = fopen(op, "rb")) {
+        char *js = (char *)malloc(11000);
+        if (js) {
+            size_t n = fread(js, 1, 10990, f);
+            js[n] = 0;
+            fclose(f);
+            char why[220];
+            if (n > 20 && send_json_chain(js, why, sizeof(why))) remove(op);
+            free(js);
+        } else fclose(f);
+    }
     g_repBusy = false;
 }
 static bool report_send(const char *kind, const char *msg, bool manual) {
@@ -1906,6 +1971,7 @@ static void render() {
     else if (A.scr == S_ABOUT) draw_about();
     else if (A.scr == S_UPLOAD) draw_upload();
     else draw_settings();
+    draw_update_popup();
     if (g_vErr[0]) {  // aviso si un tema de video no pudo cargar
         static bool vlogged = false;
         if (!vlogged) { vlogged = true; app_log("%s", g_vErr); report_candidate(g_vErr); }
@@ -2247,6 +2313,39 @@ static void check_app_update() {
     job_start(j);
 }
 
+static void draw_update_popup() {
+    if (!g_updPopup) return;
+    for (int yy = 0; yy < SCREEN_H; yy++) blend_span(0, yy, SCREEN_W, RGB(3, 10, 22), 160);
+    int w = 1300, h = 580, x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2 - 24;
+    rrect(x - 2, y - 2, w + 4, h + 4, 40, RGB(130, 190, 255), RGB(90, 150, 235));
+    rrect(x, y, w, h, 38, RGB(26, 56, 92), RGB(16, 38, 66));
+    fcircle(x + 120, y + 128, 56, RGB(110, 180, 246));      // flecha hacia arriba dentro de un circulo
+    for (int i = 0; i < 30; i++) fill(x + 120 - (i / 2 + 1), y + 100 + i, 2 * (i / 2 + 1), 1, C_TEXT);
+    fill(x + 120 - 9, y + 128, 18, 30, C_TEXT);
+    bool offer = g_updPopup == 1;
+    const char *title = tr(offer ? "Update available" : "Update downloaded");
+    text_px(x + 220, y + 54, title, 1, 3, 64, C_TEXT, w - 280);
+    char l1[240], sz[24];
+    if (offer) snprintf(l1, sizeof(l1), tr("McMods %s is out (you have %s)."), g_upd.ver, APP_VERSION);
+    else snprintf(l1, sizeof(l1), tr("The new version was saved as %s."), g_updPath);
+    text_px(x + 220, y + 130, l1, 0, 2, 42, C_TEXT, w - 280);
+    int ty = y + 190;
+    if (offer && g_updSummary[0]) { int n = wrap_text(x + 220, ty, g_updSummary, 0, 1, 34, mix(C_TEXT, C_DIM, 30), w - 280, 3); ty += n * 34 + 12; }
+    if (offer && g_upd.size > 0) { fmt_size(g_upd.size, sz, sizeof(sz)); char l2[80]; snprintf(l2, sizeof(l2), tr("Download size: %s"), sz); text_px(x + 220, ty, l2, 0, 1, 34, mix(C_TEXT, C_DIM, 45), 0); ty += 44; }
+    wrap_text(x + 220, ty + 6, offer ? "It will be saved on your PS4. Then install it from Settings > Debug Settings > Package Installer." : "Install it from Settings > Debug Settings > Package Installer, then open McMods again.", 0, 1, 34, C_TEXT, w - 280, 3);
+    if (offer) {
+        int bw = pill_btn(x + 220, y + h - 118, 70, 0, "", "Download now", true);
+        pill_btn(x + 220 + bw + 24, y + h - 118, 70, 1, "", "Later", false);
+    } else pill_btn(x + 220, y + h - 118, 70, 0, "", "OK", true);
+}
+static void input_update_popup(uint32_t p) {
+    if (g_updPopup == 1) {
+        if (p & BTN_CROSS) { g_updPopup = 0; check_app_update(); }  // con la version ya detectada, esto baja el PKG
+        else if (p & (BTN_CIRCLE | BTN_OPTIONS)) { snprintf(g_updDismissed, sizeof(g_updDismissed), "%s", g_upd.ver); g_updPopup = 0; }
+    } else if (p & (BTN_CROSS | BTN_CIRCLE | BTN_OPTIONS)) g_updPopup = 0;
+}
+
+
 // Musica propia: baja music/musica.wav del repo (la carpeta music/ del repo convierte solo un mp3 a ese WAV).
 static void music_import() {
     if (g_job) return;
@@ -2408,6 +2507,8 @@ static void job_poll() {
                 resolve_url(j->url, u.url, g_upd.url, sizeof(g_upd.url));
                 g_upd.size = u.size;
                 snprintf(g_updHint, sizeof(g_updHint), "Update available: %s", u.name);
+                snprintf(g_updSummary, sizeof(g_updSummary), "%s", u.summary);
+                if (strcmp(g_updDismissed, g_upd.ver)) g_updPopupPending = true;
                 set_status(C_OK, "New version %s available (you have %s): %s  Settings > Reset & Debug > Check for McMods update to download it.", u.name, APP_VERSION, u.summary);
             } else {
                 g_upd.avail = false;
@@ -2473,7 +2574,7 @@ static void job_poll() {
             if (g_musDl) {
                 if (audio_own_load()) { g_auMusic = 1; prefs_save(); set_status(C_OK, "Listo: ahora suena tu musica."); }
                 else set_status(C_ERR, "No pude usar ese archivo: debe ser un WAV de 16 bits (music/musica.wav en el repo).");
-            } else if (g_pkgDl) set_status(C_OK, "PKG nuevo en %s: instalalo desde Debug Settings > Package Installer.", j->finalPath);
+            } else if (g_pkgDl) { set_status(C_OK, "PKG nuevo en %s: instalalo desde Debug Settings > Package Installer.", j->finalPath); snprintf(g_updPath, sizeof(g_updPath), "%s", j->finalPath); g_updPopup = 2; }
             else set_status(C_OK, "Guardado en %s", j->finalPath);
             if (!g_bulk) sfx(SFX_DONE);
             if (A.mode == M_LAN && !g_pkgDl && g_dlIdx >= 0 && g_dlIdx < A.n) {
@@ -2660,6 +2761,30 @@ int main(void) {
             report_send("error report", g_repReason, false);
         }
         if (g_repResultShow) { g_repResultShow = false; set_status(g_repResultOk ? C_OK : C_ERR, "%s", g_repResult); }
+        {   // informes guardados porque no se pudieron enviar: se reintentan una vez por sesion
+            static bool outboxTried = false;
+            if (!outboxTried && A.catLoaded && A.scr == S_LIST && !g_repBusy.load()) {
+                outboxTried = true;
+                char op[300];
+                outbox_path(op, sizeof(op));
+                bool d;
+                long sz;
+                bool exp = false;
+                if (plat_stat(op, &d, &sz) && sz > 20 && g_repBusy.compare_exchange_strong(exp, true)) {
+                    try { std::thread(outbox_thread).detach(); } catch (...) { g_repBusy = false; }
+                }
+            }
+        }
+        {   // al abrir la app: mira (sin molestar) si hay una version nueva; si la hay, sale el aviso
+            static bool launchCheck = false;
+            if (!launchCheck && A.scr == S_LIST && !g_job && !g_bulk && !A.busy && plat_ms() > 4000) {
+                launchCheck = true;
+                g_updSilent = true;
+                check_app_update();
+                if (!g_job) g_updSilent = false;
+            }
+        }
+        if (g_updPopupPending && A.scr == S_LIST && !g_updPopup && !g_job) { g_updPopupPending = false; g_updPopup = 1; }
         {   // precalienta la conexion con el servidor de descargas del add-on elegido: la descarga empieza al instante
             static int pwSel = -1;
             static uint64_t pwSince = 0, pwLast = 0;
@@ -2676,6 +2801,7 @@ int main(void) {
                 }
             }
         }
+        if (g_updPopup) { input_update_popup(p); p = 0; }
         if (A.scr == S_SPLASH) input_splash(p);
         else if (A.scr == S_HELP) input_help(p);
         else if (A.scr == S_PREFS) input_prefs(p);
