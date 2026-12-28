@@ -7,7 +7,7 @@ If neither works, the message is saved on the console and retried the next time 
 
 ## Option A - FormSubmit (nothing to build, but needs one activation)
 1. In the app press **Send feedback**, write "test" and send it.
-2. Open Gmail (zinoughz22@gmail.com), **also check Spam / Promotions**: FormSubmit sends an e-mail called "Activate your FormSubmit form" / "Confirm your form". Click **Activate**.
+2. Open Gmail, **also check Spam / Promotions**: FormSubmit sends an e-mail called "Activate your FormSubmit form" / "Confirm your form". Click **Activate**.
 3. Send another message from the app. From now on everything arrives in Gmail.
 The app shows the service's exact answer, so "FormSubmit is waiting for activation" means step 2 is still pending.
 
