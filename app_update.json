@@ -1,7 +1,8 @@
 [
   {
     "name": "24.3",
-    "summary": "Full Spanish translation, update pop-up, feedback fixes",
+    "summary": "Full Spanish translation, update pop-up, feedback fixes
+   If it fails delete it and re-download it from either pkg-zone or github",
     "url": "https://github.com/Mur3ed/McMods-Ps4/releases/download/v24.3/McMods.pkg",
     "size": 136577024
   }
