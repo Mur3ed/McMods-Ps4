@@ -1377,7 +1377,7 @@ static void draw_detail() {
     }
     // botones
     char lab[80];
-    snprintf(lab, sizeof(lab), "%s (%s)", it.flag == 2 ? "Update" : (it.have && it.flag == 3 ? "Download again" : "Download"), b1);
+    snprintf(lab, sizeof(lab), "%s (%s)", tr(it.flag == 2 ? "Update" : (it.have && it.flag == 3 ? "Download again" : "Download")), b1);
     int bw = pill_btn(96, 410, 66, 0, "", lab, true);
     pill_btn(96 + bw + 18, 410, 66, 2, "", it.fav ? "Favorited" : "Favorite", false);
     int bw2 = pill_btn(96, 492, 66, 3, "", "Download & Install", false);
@@ -1458,7 +1458,7 @@ static void draw_detail() {
             text_px(rx + 120, cardY + 60, it.author, 0, 2, 38, C_TEXT, rw - 170);
             char cf[24], st[100];
             fmt_count(cDl, cf, sizeof(cf));
-            snprintf(st, sizeof(st), "%d %s   %s %s", cN, tr(cN == 1 ? "mod in catalog" : "mods in catalog"), cf, tr("total downloads"));
+            snprintf(st, sizeof(st), cN == 1 ? "%d mod in catalog   %s total downloads" : "%d mods in catalog   %s total downloads", cN, cf);
             text_px(rx + 120, cardY + 98, st, 0, 1, 32, mix(C_TEXT, C_DIM, 45), rw - 150);
             if (ch > 190) pill_btn(rx + 28, cardY + ch - 64, 48, -1, "Opt", "More by this creator", false);
         }

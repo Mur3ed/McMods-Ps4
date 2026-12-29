@@ -169,7 +169,7 @@ static void tf_layout(const char *s, TLay &L) {
 
 static inline const TGlyph *tf_glyph(int role, int sidx, unsigned cp, const unsigned char **bits) {
     if (cp >= 32 && cp <= 126) { *bits = TF_BITS; return &TF_FACES[role][sidx].g[cp - 32]; }
-    if (cp >= 0x0600) {
+    if (cp >= 0xA0) {
         const AFace &af = AR_FACES[role][sidx];
         int lo = 0, hi = af.n - 1;
         while (lo <= hi) {

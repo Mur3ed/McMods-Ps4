@@ -451,25 +451,25 @@ static const char *tr_en(const char *s) {
     return tr_one(s);
 }
 #include "i18n_ar.h"
-// Ingles (o espanol) -> arabe, con los mismos comodines %d/%s que la tabla principal
-static const char *tr_ar_lookup(const char *s) {
-    static char out[4][600];
+// Busca s en una tabla {clave, traduccion} con los mismos comodines %d/%s que la tabla principal
+static const char *tr_lookup(const char *(*tab)[2], int n, const char *s) {
+    static char out[4][700];
     static int slot = 0;
-    for (int i = 0; i < AR_TAB_N; i++) {
-        const char *key = AR_TAB[i][0];
+    for (int i = 0; i < n; i++) {
+        const char *key = tab[i][0];
         if (key[0] != s[0] && key[0] != '%') continue;
         TrCap caps[12];
         int nc = 0;
         if (!strchr(key, '%')) {
             if (strcmp(key, s)) continue;
-            return AR_TAB[i][1];
+            return tab[i][1];
         }
         if (!tr_match(key, s, caps, nc)) continue;
         char *o = out[slot = (slot + 1) & 3];
         int w = 0, k = 0;
-        for (const char *f = AR_TAB[i][1]; *f && w < 590; ) {
+        for (const char *f = tab[i][1]; *f && w < 690; ) {
             if (*f == '%' && f[1] != '%' && k < nc) {
-                for (int j = 0; j < caps[k].n && w < 590; j++) o[w++] = caps[k].p[j];
+                for (int j = 0; j < caps[k].n && w < 690; j++) o[w++] = caps[k].p[j];
                 k++;
                 f = tr_spec(f);
             } else o[w++] = *f++;
@@ -479,8 +479,11 @@ static const char *tr_ar_lookup(const char *s) {
     }
     return NULL;
 }
+#include "i18n_es.h"
+static const char *tr_ar_lookup(const char *s) { return tr_lookup(AR_TAB, AR_TAB_N, s); }
 static const char *tr(const char *s) {
-    if (g_lang == 0 || !s || !s[0]) return s;
+    if (!s || !s[0]) return s;
+    if (g_lang == 0) { const char *e = tr_lookup(ES_TAB, ES_TAB_N, s); return e ? e : s; }
     if (g_lang == 2) {
         if ((unsigned char)s[0] >= 0xD8 && (unsigned char)s[0] <= 0xDB) return s;  // ya esta en arabe
         const char *a = tr_ar_lookup(s);

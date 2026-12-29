@@ -1,6 +1,8 @@
 // Arabe: clave en ingles (o espanol) -> arabe. GENERADO a mano; no hace falta entender el orden.
 #pragma once
 static const char *AR_TAB[][2] = {
+    {"%d mod in catalog   %s total downloads", "%d إضافة في الكتالوج   %s إجمالي التنزيلات"},
+    {"%d mods in catalog   %s total downloads", "%d إضافة في الكتالوج   %s إجمالي التنزيلات"},
     {"Add-ons", "الإضافات"},
     {"Search", "بحث"},
     {"Settings", "الإعدادات"},
